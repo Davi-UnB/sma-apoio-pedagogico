@@ -14,7 +14,7 @@ echo "==========================================="
 # 1. Compila os arquivos fonte para a pasta bin
 echo "🔨 Compilando fontes em src/..."
 mkdir -p bin
-javac -cp "lib/jade.jar" -d bin src/*.java
+javac -encoding UTF-8 -cp "lib/jade.jar" -d bin src/*.java
 
 if [ $? -ne 0 ]; then
     echo "❌ Erro durante a compilação."
@@ -22,10 +22,10 @@ if [ $? -ne 0 ]; then
 fi
 
 # 2. Define os agentes (usa o primeiro argumento do script ou o padrão)
-AGENTES=${1:-"curador:AgenteCurador;ensino:AgenteEnsino"}
+AGENTES=${1:-"curador:sma.AgenteCurador;ensino:sma.AgenteEnsino;estudante:sma.AgenteEstudante"}
 
 echo "🚀 Iniciando JADE com agentes: $AGENTES"
 echo "==========================================="
-java -cp "lib/jade.jar:lib/jadeExamples.jar:bin" jade.Boot -gui "$AGENTES"
+java -cp "lib/jade.jar:lib/jadeExamples.jar:bin" jade.Boot -name uni-virtual -gui -agents "$AGENTES"
 
 
