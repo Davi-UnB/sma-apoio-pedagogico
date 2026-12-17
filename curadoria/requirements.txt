@@ -1,1 +1,6 @@
 docling==2.140.0
+onnxruntime==1.32.0
+# indexação
+sentence-transformers==6.3.0
+psycopg[binary]==3.3.10
+pgvector==0.5.1

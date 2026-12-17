@@ -1,0 +1,25 @@
+# PostgreSQL 17 com a extensão pgvector, para a base vetorial da curadoria.
+# Subir:  docker compose -f curadoria/indexacao/docker-compose.yml up -d
+# Parar:  docker compose -f curadoria/indexacao/docker-compose.yml down
+# Os dados ficam no volume "pibic_pgdata" e sobrevivem ao down (use down -v para apagar).
+services:
+  postgres:
+    image: pgvector/pgvector:pg17
+    container_name: pibic-postgres
+    environment:
+      POSTGRES_USER: pibic
+      POSTGRES_PASSWORD: pibic
+      POSTGRES_DB: pibic
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U pibic -d pibic"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+
+volumes:
+  pgdata:
+    name: pibic_pgdata

@@ -1,6 +1,6 @@
 # Módulo de Curadoria
 
-Este módulo é responsável pela conversão de materiais didáticos para o formato Markdown. A fim de alimentar um RAG(Retrieval-Augmented Generation)
+Este módulo é responsável pela conversão de materiais didáticos em documentos estruturados (JSON do Docling, com Markdown para conferência), a fim de alimentar um RAG (Retrieval-Augmented Generation).
 
 ---
 
@@ -13,9 +13,17 @@ curadoria/
 ├── requirements.txt
 ├── materiais/             # ⚠️ Deve ser criada manualmente (ignorada pelo git)
 │   └── documento.pdf
-└── extracao/
-    ├── extrator_pdf.py    # Script principal de conversão
-    └── saidas/            # Saída gerada (.md e imagens)
+├── extracao/
+│   ├── extrator_pdf.py    # Script principal de conversão
+│   └── saidas/            # Saída gerada (.json, .md e figuras)
+└── indexacao/
+    ├── config.py          # modelo de embedding, tamanho do trecho, caminho do banco
+    ├── carregar.py        # 1. lê os JSON do extrator
+    ├── dividir.py         # 2. chunking (HybridChunker do Docling)
+    ├── vetorizar.py       # 3. embeddings
+    ├── armazenar.py       # 4. tudo que fala com o PostgreSQL + pgvector fica só aqui
+    ├── indexar.py         # junta as quatro etapas e faz as conferências
+    └── docker-compose.yml # PostgreSQL 17 com pgvector
 ```
 
 > **Atenção:** As pastas `curadoria/materiais/` e `curadoria/extracao/saidas/` estão no `.gitignore` para evitar envio de arquivos pesados ou dados brutos ao repositório.
@@ -26,7 +34,7 @@ curadoria/
 
 ### 1. Pré-requisitos e Instalação
 
-Certifique-se de ter o ambiente virtual ativo (criado na raiz do repositório conforme o [README principal](../README.md)) e instale as dependências:
+Certifique-se de ter o ambiente virtual em **Python 3.13** ativo (criado na raiz do repositório conforme o [README principal](../README.md)) e instale as dependências (inclui `docling`, `onnxruntime` para OCR, e as bibliotecas de indexação):
 
 ```bash
 # Na pasta curadoria/
@@ -45,15 +53,74 @@ Em seguida, adicione os arquivos `.pdf` que você deseja processar dentro de `cu
 
 ### 3. Executar a Extração
 
-Navegue até a pasta `extracao/` e execute o script:
+Execute o script (os caminhos são relativos ao próprio script, então pode ser chamado de qualquer pasta):
 
 ```bash
-cd extracao
-python extrator_pdf.py
+python extracao/extrator_pdf.py
+```
+
+PDFs que já têm `.json` na saída são pulados. Para reprocessar todos:
+
+```bash
+python extracao/extrator_pdf.py --forcar
+```
+
+Por padrão, o OCR fica desativado (`do_ocr=False`) porque PDFs digitais nativos já possuem camada de texto (mais rápido e fiel, mantendo o recorte de todas as figuras). Para PDFs escaneados, habilite o OCR com `--ocr` (usa `RapidOCR` + `onnxruntime`):
+
+```bash
+python extracao/extrator_pdf.py --ocr
 ```
 
 ### 4. Resultados
 
 Os arquivos convertidos serão gerados automaticamente na pasta `curadoria/extracao/saidas/`:
-- Documento `.md` contendo o texto extraído pronto para chunking e vetorização.
-- Figuras e diagramas recortados em alta resolução e referenciados no próprio Markdown.
+- `<nome>.json`: o `DoclingDocument` completo, **sem perdas**: guarda a página, os títulos e a posição de cada item. É a entrada da indexação (rastreabilidade: "fonte: slide 12").
+- `<nome>.md`: o mesmo conteúdo em Markdown, só para conferir a extração com os olhos. O Markdown descarta a página de cada trecho, por isso não é usado na indexação.
+- `<nome>_artifacts/`: figuras recortadas em alta resolução, referenciadas pelos dois arquivos com caminhos relativos. Logos, selos e figuras no cabeçalho/rodapé são descartados.
+
+---
+
+## 🔎 Indexação (RAG)
+
+Lê os `.json` da extração, divide em trechos, gera os embeddings e grava no PostgreSQL + pgvector.
+
+### 1. Subir o banco
+
+Com o Docker Desktop aberto:
+
+```bash
+docker compose -f indexacao/docker-compose.yml up -d --wait
+```
+
+O endereço do banco vem de `DATABASE_URL` (padrão: `postgresql://pibic:pibic@localhost:5432/pibic`).
+
+### 2. Conferir o chunking (sem banco, rápido)
+
+```bash
+python indexacao/indexar.py --sem-banco
+```
+
+Mostra três conferências: quantos trechos cada arquivo gerou, a distribuição de tamanho (em tokens) e 5 trechos sorteados para ler e comparar com o PDF (página e seção).
+
+### 3. Indexar
+
+```bash
+python indexacao/indexar.py
+```
+
+Na primeira vez baixa o modelo `BAAI/bge-m3` (~2,3 GB). Cada trecho é gravado com:
+
+| Campo | Exemplo | Para quê |
+|---|---|---|
+| `id` | `cap_7-p11-t3` | identificador estável (arquivo, página, posição) |
+| `texto` | o trecho | o que vai para o LLM |
+| `texto_embedding` | títulos da seção + trecho | o que virou vetor |
+| `embedding` | vetor de 1024 dimensões | a busca |
+| `arquivo` | `cap 7.pdf` | a citação da fonte |
+| `paginas` | `{11}` | a citação da fonte |
+| `secao` | `Unidade 7 › Gramática` | contexto e filtros |
+| `busca_textual` | `tsvector` gerado | busca híbrida (full-text) |
+
+- **Rodar de novo atualiza, não duplica**: o `id` é estável e a gravação é um *upsert*; trechos que deixaram de existir no arquivo são removidos.
+- **Cada configuração é uma base separada**: o modelo e os parâmetros de chunking ficam na tabela `bases`, e cada trecho aponta para a base que o gerou. Para um experimento, troque o valor em `config.py` e rode de novo: os vetores de modelos diferentes nunca se misturam.
+
