@@ -9,10 +9,16 @@ Os vetores são normalizados (norma 1), então similaridade de cosseno e produto
 interno dão a mesma ordem na busca.
 """
 
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
 from sentence_transformers import SentenceTransformer
 
 import config
-from dividir import Trecho
+
+if TYPE_CHECKING:
+    from dividir import Trecho
 
 
 def carregar_modelo() -> SentenceTransformer:
@@ -35,3 +41,13 @@ def vetorizar(modelo: SentenceTransformer, trechos: list[Trecho]) -> None:
     )
     for trecho, vetor in zip(trechos, vetores):
         trecho.embedding = vetor.tolist()
+
+
+def vetorizar_consulta(modelo: SentenceTransformer, pergunta: str) -> list[float]:
+    """Gera o embedding normalizado de uma pergunta no mesmo espaço dos trechos."""
+    vetor = modelo.encode(
+        pergunta,
+        normalize_embeddings=True,
+        show_progress_bar=False,
+    )
+    return vetor.tolist()

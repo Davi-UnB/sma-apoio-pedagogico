@@ -16,14 +16,17 @@ curadoria/
 ├── extracao/
 │   ├── extrator_pdf.py    # Script principal de conversão
 │   └── saidas/            # Saída gerada (.json, .md e figuras)
-└── indexacao/
-    ├── config.py          # modelo de embedding, tamanho do trecho, caminho do banco
-    ├── carregar.py        # 1. lê os JSON do extrator
-    ├── dividir.py         # 2. chunking (HybridChunker do Docling)
-    ├── vetorizar.py       # 3. embeddings
-    ├── armazenar.py       # 4. tudo que fala com o PostgreSQL + pgvector fica só aqui
-    ├── indexar.py         # junta as quatro etapas e faz as conferências
-    └── docker-compose.yml # PostgreSQL 17 com pgvector
+├── indexacao/
+│   ├── config.py          # modelo de embedding, tamanho do trecho, caminho do banco
+│   ├── carregar.py        # 1. lê os JSON do extrator
+│   ├── dividir.py         # 2. chunking (HybridChunker do Docling)
+│   ├── vetorizar.py       # 3. embeddings
+│   ├── armazenar.py       # 4. tudo que fala com o PostgreSQL + pgvector fica só aqui
+│   ├── indexar.py         # junta as quatro etapas e faz as conferências
+│   └── docker-compose.yml # PostgreSQL 17 com pgvector
+└── busca/
+    ├── recuperador.py     # busca densa (cosseno), textual (tsvector) e híbrida (RRF)
+    └── buscar.py          # CLI para testar perguntas no terminal (única ou interativa)
 ```
 
 > **Atenção:** As pastas `curadoria/materiais/` e `curadoria/extracao/saidas/` estão no `.gitignore` para evitar envio de arquivos pesados ou dados brutos ao repositório.
@@ -123,4 +126,29 @@ Na primeira vez baixa o modelo `BAAI/bge-m3` (~2,3 GB). Cada trecho é gravado c
 
 - **Rodar de novo atualiza, não duplica**: o `id` é estável e a gravação é um *upsert*; trechos que deixaram de existir no arquivo são removidos.
 - **Cada configuração é uma base separada**: o modelo e os parâmetros de chunking ficam na tabela `bases`, e cada trecho aponta para a base que o gerou. Para um experimento, troque o valor em `config.py` e rode de novo: os vetores de modelos diferentes nunca se misturam.
+
+---
+
+## 🎯 Busca / Recuperação (RAG)
+
+Com o banco no ar e os materiais indexados, teste a recuperação de trechos pelo terminal:
+
+```bash
+# Pergunta única (modo denso = baseline por similaridade de cosseno)
+python busca/buscar.py "O que é processamento de linguagem natural?"
+
+# Modo interativo (carrega o modelo uma vez só para várias perguntas)
+python busca/buscar.py
+```
+
+Opções disponíveis para experimentos:
+
+```bash
+# Alterar o top-k (padrão: 3) e o modo de recuperação (densa, textual, hibrida)
+python busca/buscar.py "Como indicar modo de deslocamento com 去?" -k 5 --modo hibrida
+
+# Filtrar por um PDF específico ou obter saída em JSON
+python busca/buscar.py "paradigma neural" --arquivo "Livro_PLN_BPLN_4ed_vol1 cap.pdf" --json
+```
+
 

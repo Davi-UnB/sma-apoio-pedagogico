@@ -15,13 +15,34 @@ tabela; a dimensão de cada base fica em bases.dimensao. A coluna `busca_textual
 (full-text do Postgres) já deixa pronta a comparação com busca híbrida.
 """
 
+from __future__ import annotations
+
 import json
+from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 import numpy as np
 import psycopg
 from pgvector.psycopg import register_vector
 
-from dividir import Trecho
+if TYPE_CHECKING:
+    from dividir import Trecho
+
+
+@dataclass
+class ResultadoBusca:
+    id: str
+    texto: str
+    arquivo: str
+    paginas: list[int]
+    secao: str
+    n_tokens: int
+    pontuacao: float
+
+    @property
+    def fonte(self) -> str:
+        pags = ", ".join(map(str, self.paginas)) if self.paginas else "?"
+        return f"{self.arquivo} (p. {pags})"
 
 ESQUEMA = """
 CREATE EXTENSION IF NOT EXISTS vector;
@@ -122,3 +143,68 @@ def contar_por_arquivo(conn: psycopg.Connection, base_id: int) -> dict[str, int]
         (base_id,),
     ).fetchall()
     return dict(linhas)
+
+
+def obter_base(conn: psycopg.Connection, descricao: dict) -> int:
+    """Devolve o id da base já indexada para essa configuração."""
+    linha = conn.execute(
+        "SELECT id FROM bases WHERE config = %s::jsonb",
+        (json.dumps(descricao, sort_keys=True),),
+    ).fetchone()
+    if not linha:
+        raise LookupError(
+            f"nenhuma base encontrada para {descricao}; rode antes indexacao/indexar.py"
+        )
+    return linha[0]
+
+
+def buscar_denso(
+    conn: psycopg.Connection,
+    base_id: int,
+    vetor: list[float],
+    k: int = 5,
+    arquivo: str | None = None,
+) -> list[ResultadoBusca]:
+    """Busca semântica pelos k trechos mais próximos pela similaridade de cosseno."""
+    v = np.asarray(vetor, dtype=np.float32)
+    linhas = conn.execute(
+        """
+        SELECT id, texto, arquivo, paginas, secao, n_tokens,
+               1 - (embedding <=> %s) AS similaridade
+        FROM trechos
+        WHERE base_id = %s
+          AND (%s::text IS NULL OR arquivo = %s)
+        ORDER BY embedding <=> %s
+        LIMIT %s
+        """,
+        (v, base_id, arquivo, arquivo, v, k),
+    ).fetchall()
+    return [ResultadoBusca(*linha) for linha in linhas]
+
+
+def buscar_textual(
+    conn: psycopg.Connection,
+    base_id: int,
+    pergunta: str,
+    k: int = 5,
+    arquivo: str | None = None,
+) -> list[ResultadoBusca]:
+    """Busca lexical (full-text) combinando os termos da pergunta com OR."""
+    linhas = conn.execute(
+        """
+        WITH q AS (
+            SELECT replace(plainto_tsquery('simple', %s)::text, ' & ', ' | ')::tsquery AS query
+        )
+        SELECT t.id, t.texto, t.arquivo, t.paginas, t.secao, t.n_tokens,
+               ts_rank_cd(t.busca_textual, q.query)::float8 AS relevancia
+        FROM trechos t, q
+        WHERE t.base_id = %s
+          AND (%s::text IS NULL OR t.arquivo = %s)
+          AND q.query <> ''::tsquery
+          AND t.busca_textual @@ q.query
+        ORDER BY relevancia DESC, t.id
+        LIMIT %s
+        """,
+        (pergunta, base_id, arquivo, arquivo, k),
+    ).fetchall()
+    return [ResultadoBusca(*linha) for linha in linhas]
