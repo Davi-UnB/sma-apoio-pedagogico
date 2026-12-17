@@ -1,18 +1,22 @@
-package sma;
+package universidade;
 
 import jade.core.Agent;
 import jade.core.behaviours.CyclicBehaviour;
 import jade.lang.acl.ACLMessage;
 import jade.lang.acl.MessageTemplate;
 
+import java.io.IOException;
+
 /**
- * Agente curador: responde às consultas com o conteúdo do material.
- * Ainda sem "cérebro": não usa RAG nem base vetorial, sempre devolve o mesmo trecho.
+ * Agente curador: responde às consultas consultando o serviço HTTP de curadoria (RAG).
  */
 public class AgenteCurador extends Agent {
 
+    private ClienteCuradoria clienteCuradoria;
+
     @Override
     protected void setup() {
+        clienteCuradoria = new ClienteCuradoria();
         PaginasAmarelas.registrar(this, PaginasAmarelas.SERVICO_CURADORIA);
         addBehaviour(new AtenderConsultas());
         System.out.println("[AgenteCurador] Pronto e registrado no DF como '"
@@ -40,12 +44,19 @@ public class AgenteCurador extends Agent {
                 System.out.println("[" + consulta.getSender().getLocalName() + " -> AgenteCurador] REQUEST: "
                         + consulta.getContent());
 
-                // Aqui, no futuro, entra a busca semântica na base vetorial (RAG).
                 ACLMessage resposta = consulta.createReply();   // preenche in-reply-to e conversation-id
-                resposta.setPerformative(ACLMessage.INFORM);
-                resposta.setContent("Pi é aproximadamente 3,14159. (Fonte: material de exemplo)");
-                System.out.println("[AgenteCurador -> " + consulta.getSender().getLocalName()
-                        + "] INFORM enviado.");
+                try {
+                    String trechos = clienteCuradoria.buscar(consulta.getContent());
+                    resposta.setPerformative(ACLMessage.INFORM);
+                    resposta.setContent(trechos);
+                    System.out.println("[AgenteCurador -> " + consulta.getSender().getLocalName()
+                            + "] INFORM enviado.");
+                } catch (IOException e) {
+                    resposta.setPerformative(ACLMessage.FAILURE);
+                    resposta.setContent("Falha ao consultar o serviço de curadoria: " + e.getMessage());
+                    System.out.println("[AgenteCurador -> " + consulta.getSender().getLocalName()
+                            + "] FAILURE enviado: " + e.getMessage());
+                }
                 myAgent.send(resposta);
             } else {
                 block();

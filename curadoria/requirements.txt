@@ -4,3 +4,7 @@ onnxruntime==1.32.0
 sentence-transformers==6.3.0
 psycopg[binary]==3.3.10
 pgvector==0.5.1
+# api HTTP (ADR 0002) e geração (LLM)
+fastapi==0.168.3
+uvicorn==0.58.0
+google-genai==3.11.1

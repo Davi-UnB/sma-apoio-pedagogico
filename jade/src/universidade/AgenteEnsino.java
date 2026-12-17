@@ -1,4 +1,4 @@
-package sma;
+package universidade;
 
 import jade.core.AID;
 import jade.core.Agent;
@@ -7,17 +7,21 @@ import jade.core.behaviours.CyclicBehaviour;
 import jade.lang.acl.ACLMessage;
 import jade.lang.acl.MessageTemplate;
 
+import java.io.IOException;
+
 /**
  * Agente de ensino: recebe a pergunta do agente estudante, consulta o curador
- * e devolve a orientação ao agente estudante.
- * Ainda sem "cérebro": não usa LLM nem histórico, só repassa o conteúdo do curador.
+ * para obter os trechos factuais e chama o serviço de ensino (LLM + prompt pedagógico)
+ * para gerar a orientação com fontes citadas.
  */
 public class AgenteEnsino extends Agent {
 
     private int contadorConsultas = 0;
+    private ClienteEnsino clienteEnsino;
 
     @Override
     protected void setup() {
+        clienteEnsino = new ClienteEnsino();
         PaginasAmarelas.registrar(this, PaginasAmarelas.SERVICO_ENSINO);
         addBehaviour(new AtenderEstudantes());
         System.out.println("[AgenteEnsino] Pronto e registrado no DF como '"
@@ -108,8 +112,14 @@ public class AgenteEnsino extends Agent {
                             + resposta.getContent());
 
                     if (resposta.getPerformative() == ACLMessage.INFORM) {
-                        responderAoEstudante(ACLMessage.INFORM,
-                                "Aqui está o que encontrei: " + resposta.getContent());
+                        try {
+                            String orientacao = clienteEnsino.responder(
+                                    pedidoDoEstudante.getContent(), resposta.getContent());
+                            responderAoEstudante(ACLMessage.INFORM, orientacao);
+                        } catch (IOException e) {
+                            responderAoEstudante(ACLMessage.FAILURE,
+                                    "Falha ao gerar resposta pedagógica (LLM): " + e.getMessage());
+                        }
                     } else {
                         responderAoEstudante(ACLMessage.FAILURE,
                                 "Não consegui obter o conteúdo com o curador.");

@@ -1,4 +1,4 @@
-package sma;
+package universidade;
 
 import jade.core.AID;
 import jade.core.Agent;

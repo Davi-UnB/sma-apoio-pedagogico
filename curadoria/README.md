@@ -24,9 +24,11 @@ curadoria/
 │   ├── armazenar.py       # 4. tudo que fala com o PostgreSQL + pgvector fica só aqui
 │   ├── indexar.py         # junta as quatro etapas e faz as conferências
 │   └── docker-compose.yml # PostgreSQL 17 com pgvector
-└── busca/
-    ├── recuperador.py     # busca densa (cosseno), textual (tsvector) e híbrida (RRF)
-    └── buscar.py          # CLI para testar perguntas no terminal (única ou interativa)
+├── busca/
+│   ├── recuperador.py     # busca densa (cosseno), textual (tsvector) e híbrida (RRF)
+│   └── buscar.py          # CLI para testar perguntas no terminal (única ou interativa)
+└── api/
+    └── servidor.py        # serviço HTTP (FastAPI) consultado pelo AgenteCurador (JADE)
 ```
 
 > **Atenção:** As pastas `curadoria/materiais/` e `curadoria/extracao/saidas/` estão no `.gitignore` para evitar envio de arquivos pesados ou dados brutos ao repositório.
@@ -150,5 +152,28 @@ python busca/buscar.py "Como indicar modo de deslocamento com 去?" -k 5 --modo 
 # Filtrar por um PDF específico ou obter saída em JSON
 python busca/buscar.py "paradigma neural" --arquivo "Livro_PLN_BPLN_4ed_vol1 cap.pdf" --json
 ```
+
+---
+
+## 🌐 Serviço HTTP e Integração com o JADE (ADR 0002)
+
+Para conectar a busca ao `AgenteCurador` no JADE, suba o serviço HTTP em um terminal:
+
+```bash
+python curadoria/api/servidor.py
+```
+
+- Documentação interativa (Swagger): `http://127.0.0.1:8000/docs`
+- Healthcheck: `GET http://127.0.0.1:8000/saude`
+- Busca: `POST http://127.0.0.1:8000/busca` (devolve JSON por padrão; ou texto formatado quando o cliente envia `Accept: text/plain`, usado pelo `ClienteCuradoria.java`).
+
+Em outro terminal, inicie os agentes JADE:
+
+```bash
+cd jade && ./run.sh
+```
+
+O `AgenteCurador` lê opcionalmente `CURADORIA_API_URL` (padrão `http://127.0.0.1:8000`), `CURADORIA_TOP_K` (padrão `3`) e `CURADORIA_MODO` (padrão `densa`).
+
 
 
